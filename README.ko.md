@@ -56,8 +56,8 @@ Windows 클라이언트가 `npx`를 찾지 못하면 `npx.cmd`를 사용하세�
 ```sh
 git clone https://github.com/1llum1n4t1s/KG.hatena-blog-mcp.git
 cd KG.hatena-blog-mcp
-pnpm install --frozen-lockfile
-pnpm build
+bun install --frozen-lockfile
+bun run build
 ```
 
 클라이언트 명령을 `node`로 설정하고 `dist/cli.js`의 절대 경로를 전달한 뒤, 동일한 두 환경 변수를 제공하세요.
@@ -141,12 +141,12 @@ pnpm build
 ## 개발과 검증
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm verify
+bun install --frozen-lockfile
+bun run verify
 npm pack --dry-run --json
 ```
 
-`pnpm verify`는 Biome, TypeScript, 커버리지가 활성화된 Vitest, 빌드된 CLI에 대한 stdio 연결 테스트, 그리고 이미지 제한, 취소, 부분 업데이트, 응답 본문 실패에 대한 E2E 검사를 실행합니다. 빌드 후 `node scripts/smoke-behavior.mjs --report <output.json>`을 실행하면 결과를 저장할 수 있습니다. 아키텍처와 불변 조건은 [DESIGN.md](./DESIGN.md)를 참고하세요.
+`bun run verify`는 Biome, TypeScript, 커버리지가 활성화된 Vitest, 빌드된 CLI에 대한 stdio 연결 테스트, 그리고 이미지 제한, 취소, 부분 업데이트, 응답 본문 실패에 대한 E2E 검사를 실행합니다. 빌드 후 `node scripts/smoke-behavior.mjs --report <output.json>`을 실행하면 결과를 저장할 수 있습니다. 아키텍처와 불변 조건은 [DESIGN.md](./DESIGN.md)를 참고하세요.
 
 ## 보안
 

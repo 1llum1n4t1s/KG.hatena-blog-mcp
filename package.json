@@ -43,25 +43,27 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "pnpm@10.11.1",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "node": ">=22.0.0",
-    "pnpm": ">=10.0.0"
+    "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm build && node dist/cli.js",
+    "dev": "bun run build && node dist/cli.js",
     "start": "node dist/cli.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:stdio": "pnpm build && node scripts/smoke-stdio.mjs",
+    "test:stdio": "bun run build && node scripts/smoke-stdio.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test:coverage && pnpm test:stdio && node scripts/smoke-behavior.mjs",
-    "prepack": "pnpm build",
-    "prepublishOnly": "pnpm verify"
+    "verify": "bun run lint && bun run typecheck && bun run test:coverage && bun run test:stdio && node scripts/smoke-behavior.mjs",
+    "prepack": "bun run build",
+    "prepublishOnly": "bun run verify"
+  },
+  "overrides": {
+    "esbuild": "0.28.2"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

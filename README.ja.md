@@ -56,8 +56,8 @@ Windowsでクライアントが `npx` を見つけられない場合は、`comma
 ```sh
 git clone https://github.com/1llum1n4t1s/KG.hatena-blog-mcp.git
 cd KG.hatena-blog-mcp
-pnpm install --frozen-lockfile
-pnpm build
+bun install --frozen-lockfile
+bun run build
 ```
 
 クライアント設定では `command` を `node`、`args` をclone先の `dist/cli.js` の絶対パスにし、同じ2つの環境変数を渡します。
@@ -142,7 +142,7 @@ pnpm build
 
 開発時の作業規約と必須検証は [AGENTS.md](https://github.com/1llum1n4t1s/KG.hatena-blog-mcp/blob/main/AGENTS.md)、システムの構造と不変条件は [DESIGN.md](./DESIGN.md) を参照してください。
 
-`pnpm verify` は既存テストとstdio接続に加え、画像上限・キャンセル・部分更新・本文障害のE2Eも実行します。ビルド後に `node scripts/smoke-behavior.mjs --report <保存先.json>` を実行すると検証結果を保存できます。
+`bun run verify` は既存テストとstdio接続に加え、画像上限・キャンセル・部分更新・本文障害のE2Eも実行します。ビルド後に `node scripts/smoke-behavior.mjs --report <保存先.json>` を実行すると検証結果を保存できます。
 
 ## セキュリティ
 

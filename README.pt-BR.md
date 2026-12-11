@@ -56,8 +56,8 @@ Se você já registrou o servidor com uma versão fixada (por exemplo, `@kagayoi
 ```sh
 git clone https://github.com/1llum1n4t1s/KG.hatena-blog-mcp.git
 cd KG.hatena-blog-mcp
-pnpm install --frozen-lockfile
-pnpm build
+bun install --frozen-lockfile
+bun run build
 ```
 
 Defina o comando do cliente como `node`, informe o caminho absoluto para `dist/cli.js` e forneça as mesmas duas variáveis de ambiente.
@@ -141,12 +141,12 @@ O feed oficial do Fotolife não lista a pasta privada “Hatena Blog”, preench
 ## Desenvolvimento e verificação
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm verify
+bun install --frozen-lockfile
+bun run verify
 npm pack --dry-run --json
 ```
 
-`pnpm verify` executa Biome, TypeScript, Vitest com cobertura habilitada, uma conexão stdio com a CLI compilada e verificações E2E para limites de imagem, cancelamento, atualizações parciais e falhas no corpo da resposta. Após a compilação, execute `node scripts/smoke-behavior.mjs --report <output.json>` para salvar os resultados. Consulte [DESIGN.md](./DESIGN.md) para a arquitetura e as invariantes.
+`bun run verify` executa Biome, TypeScript, Vitest com cobertura habilitada, uma conexão stdio com a CLI compilada e verificações E2E para limites de imagem, cancelamento, atualizações parciais e falhas no corpo da resposta. Após a compilação, execute `node scripts/smoke-behavior.mjs --report <output.json>` para salvar os resultados. Consulte [DESIGN.md](./DESIGN.md) para a arquitetura e as invariantes.
 
 ## Segurança
 

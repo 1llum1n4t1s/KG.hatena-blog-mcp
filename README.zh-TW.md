@@ -56,8 +56,8 @@
 ```sh
 git clone https://github.com/1llum1n4t1s/KG.hatena-blog-mcp.git
 cd KG.hatena-blog-mcp
-pnpm install --frozen-lockfile
-pnpm build
+bun install --frozen-lockfile
+bun run build
 ```
 
 將用戶端指令設為 `node`，傳入 `dist/cli.js` 的絕對路徑，並提供相同的兩個環境變數。
@@ -141,12 +141,12 @@ pnpm build
 ## 開發與驗證
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm verify
+bun install --frozen-lockfile
+bun run verify
 npm pack --dry-run --json
 ```
 
-`pnpm verify` 會執行 Biome、TypeScript、啟用覆蓋率的 Vitest、針對建置後 CLI 的 stdio 連線測試，以及涵蓋圖片限制、取消、部分更新與回應本文失敗的 E2E 檢查。建置完成後，執行 `node scripts/smoke-behavior.mjs --report <output.json>` 即可儲存結果。架構與不變條件請參閱 [DESIGN.md](./DESIGN.md)。
+`bun run verify` 會執行 Biome、TypeScript、啟用覆蓋率的 Vitest、針對建置後 CLI 的 stdio 連線測試，以及涵蓋圖片限制、取消、部分更新與回應本文失敗的 E2E 檢查。建置完成後，執行 `node scripts/smoke-behavior.mjs --report <output.json>` 即可儲存結果。架構與不變條件請參閱 [DESIGN.md](./DESIGN.md)。
 
 ## 安全性
 

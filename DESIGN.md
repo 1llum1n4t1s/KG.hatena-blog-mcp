@@ -108,4 +108,4 @@ npm公開用publish.ymlは、npm Trusted Publishingとprovenanceのcloud-hosted 
 
 自動テストはNode上のVitestでclients、XML、MCP handlers、認証、stdio adapterを検証する。`scripts/smoke-stdio.mjs` はbuild済みCLIを実プロセスとして起動し、MCP initialize、13ツールの列挙、アイキャッチschemaを検証する。coverage要件と必須コマンドは [AGENTS.md](./AGENTS.md) を参照する。
 
-`scripts/smoke-behavior.mjs` はSDK clientからMCPツール・上流clientまでを通すE2Eと、localhost HTTPによる本文障害の検証を行う。最大10 MiB画像、不正入力時のPOST抑止、POST非再試行、要求単位・context単位キャンセル、部分更新保持、本文通信失敗とサイズ超過の分類を確認する。`pnpm verify` から実行し、`--report <path>` を指定すると環境と各結果をJSONに保存する。
+`scripts/smoke-behavior.mjs` はSDK clientからMCPツール・上流clientまでを通すE2Eと、localhost HTTPによる本文障害の検証を行う。最大10 MiB画像、不正入力時のPOST抑止、POST非再試行、要求単位・context単位キャンセル、部分更新保持、本文通信失敗とサイズ超過の分類を確認する。`bun run verify` から実行し、`--report <path>` を指定すると環境と各結果をJSONに保存する。

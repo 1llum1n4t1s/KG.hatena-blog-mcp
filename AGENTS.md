@@ -4,7 +4,7 @@
 
 ## 開発環境と公開境界
 
-- Node.js 22以上、pnpm 10以上を使う。`pnpm-lock.yaml` を依存解決の正本とし、別のlockfileを追加しない。
+- 開発・CIのパッケージ管理はBun 1.4.5を使い、利用者向けの実行はNode.js 22以上を維持する（利用者にBunを要求しない）。`bun.lock` を依存解決の正本とし、別のlockfileを追加しない。
 - TypeScriptはNode ESMとして扱い、内部importでは出力後のパスに合う `.js` 拡張子を使う。
 - 公開npmパッケージ名は `@kagayoi/hatena-blog-mcp`、実行コマンドは `hatena-blog-mcp`、成果物は `dist/` とする。
 - 本製品はローカルstdio専用である。HTTPサーバー、リモートMCP、クラウドdeploy用アダプターや設定を、明示的な製品方針変更なしに再導入しない。
@@ -34,8 +34,8 @@
 通常のコード・設定変更では、リポジトリルートから次を実行する。
 
 ```powershell
-pnpm install --frozen-lockfile
-pnpm verify
+bun install --frozen-lockfile
+bun run verify
 npm pack --dry-run --json
 git diff --check
 ```
