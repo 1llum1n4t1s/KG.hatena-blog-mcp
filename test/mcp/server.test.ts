@@ -1,51 +1,46 @@
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
-import type { ToolContext } from "../../src/mcp/context.js";
 import { createServer, SERVER_INFO } from "../../src/mcp/server.js";
-
-const creds = { authHeader: "Basic x", hatenaId: "example_user" };
-
-function makeCtx(): ToolContext {
-  return {
-    credentials: creds,
-    fetchImpl: async () => new Response("", { status: 200 }),
-    retry: { maxRetries: 0, baseDelayMs: 0 },
-  };
-}
+import { planToolContext } from "../helpers/fetch-plan.js";
 
 describe("createServer", () => {
-  it("登録する13ツールがすべて揃っている", () => {
-    const server = createServer(makeCtx());
-    // McpServer stores registered tools on a private field; reaching into it
-    // via the `server` object is brittle, so instead we list them through the
-    // public Server's request-handler registry indirectly — the simplest way
-    // is to call the underlying Server and ask it to dispatch `tools/list`.
-    // But that requires a running transport. Cheaper: rely on the fact that
-    // McpServer exposes registered tools on a private `_registeredTools`
-    // keyed by name. Probe it with a bracket access + cast.
-    const registered = (server as unknown as { _registeredTools: Record<string, unknown> })
-      ._registeredTools;
-    const names = Object.keys(registered).sort();
-    expect(names).toEqual(
-      [
-        "create_entry",
-        "create_page",
-        "delete_entry",
-        "delete_page",
-        "get_entry",
-        "get_image",
-        "get_page",
-        "list_categories",
-        "list_entries",
-        "list_pages",
-        "upload_image",
-        "update_entry",
-        "update_page",
-      ].sort(),
-    );
+  it("公開するツール名を tools/list で列挙する", async () => {
+    const server = createServer(planToolContext([]).ctx);
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const { tools } = await client.listTools();
+    await client.close();
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "create_entry",
+      "create_page",
+      "delete_entry",
+      "delete_page",
+      "get_entry",
+      "get_image",
+      "get_page",
+      "list_categories",
+      "list_entries",
+      "list_pages",
+      "update_entry",
+      "update_page",
+      "upload_image",
+    ]);
   });
 
-  it("サーバ名とバージョンを公開している", () => {
-    expect(SERVER_INFO.name).toBe("hatena-blog-mcp");
-    expect(SERVER_INFO.version).toBe("1.0.9");
+  it("サーバ名を公開している", () => {
+    expect(SERVER_INFO.name).toEqual("hatena-blog-mcp");
+  });
+
+  it("バージョンが package.json と一致する", () => {
+    const pkg = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+    ) as { version: string };
+
+    expect(SERVER_INFO.version).toEqual(pkg.version);
   });
 });

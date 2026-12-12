@@ -1,62 +1,14 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AtomPubClient } from "../../src/atompub/client.js";
-import { AtomPubError } from "../../src/atompub/errors.js";
+import { CREDENTIALS, planFetch } from "../helpers/fetch-plan.js";
+import { readFixture } from "../helpers/fixtures.js";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const fixturesDir = resolve(here, "../fixtures");
-const readFixture = (name: string) => readFileSync(resolve(fixturesDir, name), "utf-8");
-
-type RecordedCall = {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  body?: string;
-};
-
-function makeFetchSpy(plan: Array<Response | Error>): {
-  fetchImpl: typeof fetch;
-  calls: RecordedCall[];
-} {
-  const calls: RecordedCall[] = [];
-  let i = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const headers: Record<string, string> = {};
-    if (init?.headers) {
-      const h = new Headers(init.headers);
-      h.forEach((v, k) => {
-        headers[k.toLowerCase()] = v;
-      });
-    }
-    const body = typeof init?.body === "string" ? init.body : undefined;
-    calls.push({
-      url,
-      method: init?.method ?? "GET",
-      headers,
-      ...(body !== undefined ? { body } : {}),
-    });
-    const step = plan[i];
-    i += 1;
-    if (!step) throw new Error(`fetchSpy exhausted (call ${i})`);
-    if (step instanceof Error) throw step;
-    return step;
-  };
-  return { fetchImpl, calls };
-}
-
-const creds = {
-  authHeader: "Basic ZXhhbXBsZV91c2VyOnNlY3JldA==",
-  hatenaId: "example_user",
-};
 const blogId = "example_user.hatenablog.com";
 
 function makeClient(plan: Array<Response | Error>) {
-  const spy = makeFetchSpy(plan);
+  const spy = planFetch(plan);
   const client = new AtomPubClient({
-    credentials: creds,
+    credentials: CREDENTIALS,
     blogId,
     fetchImpl: spy.fetchImpl,
     retry: { maxRetries: 0, baseDelayMs: 0 },
@@ -75,7 +27,7 @@ describe("AtomPubClient — entries", () => {
       "https://blog.hatena.ne.jp/example_user/example_user.hatenablog.com/atom/entry",
     );
     expect(calls[0]?.method).toBe("GET");
-    expect(calls[0]?.headers.authorization).toBe(creds.authHeader);
+    expect(calls[0]?.headers.authorization).toBe(CREDENTIALS.authHeader);
   });
 
   it("GET get_entry hits the member URL", async () => {
@@ -130,6 +82,28 @@ describe("AtomPubClient — entries", () => {
     await expect(client.deleteEntry("3000000000000000010")).resolves.toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
   });
+
+  it("DELETE closes a successful response body", async () => {
+    let cancelled = false;
+    const body = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const { client } = makeClient([new Response(body, { status: 200 })]);
+    await client.deleteEntry("3000000000000000010");
+    expect(cancelled).toBe(true);
+  });
+
+  it("DELETE still succeeds when closing the body fails", async () => {
+    const body = new ReadableStream({
+      cancel() {
+        throw new Error("cancel failed");
+      },
+    });
+    const { client } = makeClient([new Response(body, { status: 200 })]);
+    await expect(client.deletePage("3000000000000000010")).resolves.toBeUndefined();
+  });
 });
 
 describe("AtomPubClient — pages", () => {
@@ -176,7 +150,7 @@ describe("AtomPubClient — error mapping", () => {
     let calls = 0;
     const signals: AbortSignal[] = [];
     const client = new AtomPubClient({
-      credentials: creds,
+      credentials: CREDENTIALS,
       blogId,
       requestTimeoutMs: 1,
       retry: {
@@ -222,12 +196,57 @@ describe("AtomPubClient — error mapping", () => {
     });
   });
 
-  it("500 maps to server_error (after retries are exhausted)", async () => {
+  it("403 maps to forbidden", async () => {
+    const { client } = makeClient([new Response("no", { status: 403 })]);
+    await expect(client.getEntry("1")).rejects.toMatchObject({
+      status: 403,
+      code: "forbidden",
+      message: "Hatena AtomPub forbade the request (403)",
+    });
+  });
+
+  it("429 maps to rate_limited once retries are exhausted", async () => {
+    const { client, calls } = makeClient([new Response("slow down", { status: 429 })]);
+    await expect(client.getEntry("1")).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("500 maps to server_error without retrying", async () => {
     const { client, calls } = makeClient([new Response("boom", { status: 500 })]);
     // 500 is NOT in the retry set (we only retry 429/502/503/504), so a single
     // call surfaces immediately.
-    await expect(client.getEntry("x")).rejects.toBeInstanceOf(AtomPubError);
+    await expect(client.getEntry("x")).rejects.toMatchObject({
+      name: "AtomPubError",
+      status: 500,
+      code: "server_error",
+      bodySnippet: "boom",
+    });
     expect(calls).toHaveLength(1);
+  });
+
+  it("an aborted read of an error body maps to network_error", async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.error(new DOMException("aborted", "AbortError"));
+      },
+    });
+    const { client } = makeClient([new Response(body, { status: 500 })]);
+
+    await expect(client.getEntry("x")).rejects.toMatchObject({
+      status: 0,
+      code: "network_error",
+    });
+  });
+
+  it("a rejected fetch maps to network_error with status 0", async () => {
+    const { client } = makeClient([new Error("socket hang up")]);
+    await expect(client.getEntry("x")).rejects.toMatchObject({
+      status: 0,
+      code: "network_error",
+    });
   });
 
   it("400 maps to bad_request", async () => {
@@ -239,7 +258,7 @@ describe("AtomPubClient — error mapping", () => {
   });
 
   it("URL-encodes the hatenaId and blogId path segments", async () => {
-    const { fetchImpl, calls } = makeFetchSpy([
+    const { fetchImpl, calls } = planFetch([
       new Response(readFixture("entry-list.xml"), { status: 200 }),
     ]);
     const client = new AtomPubClient({

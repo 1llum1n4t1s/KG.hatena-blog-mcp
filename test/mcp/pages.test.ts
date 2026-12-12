@@ -1,10 +1,6 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it } from "vitest";
 import type { Page } from "../../src/atompub/types.js";
-import type { ToolContext } from "../../src/mcp/context.js";
 import {
   createPageHandler,
   deletePageHandler,
@@ -15,37 +11,8 @@ import {
   registerPageTools,
   updatePageHandler,
 } from "../../src/mcp/tools/pages.js";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const fixturesDir = resolve(here, "../fixtures");
-const readFixture = (name: string) => readFileSync(resolve(fixturesDir, name), "utf-8");
-
-const creds = { authHeader: "Basic x", hatenaId: "example_user" };
-
-type RecordedCall = { url: string; method: string; body?: string };
-
-function makeCtx(plan: Array<Response | Error>): { ctx: ToolContext; calls: RecordedCall[] } {
-  const calls: RecordedCall[] = [];
-  let i = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const body = typeof init?.body === "string" ? init.body : undefined;
-    calls.push({
-      url,
-      method: init?.method ?? "GET",
-      ...(body !== undefined ? { body } : {}),
-    });
-    const step = plan[i];
-    i += 1;
-    if (!step) throw new Error("fetchSpy exhausted");
-    if (step instanceof Error) throw step;
-    return step;
-  };
-  return {
-    ctx: { credentials: creds, fetchImpl, retry: { maxRetries: 0, baseDelayMs: 0 } },
-    calls,
-  };
-}
+import { planToolContext } from "../helpers/fetch-plan.js";
+import { readFixture } from "../helpers/fixtures.js";
 
 const basePage: Page = {
   id: "8000000000000000001",
@@ -63,18 +30,38 @@ const basePage: Page = {
 };
 
 describe("mergePage", () => {
-  it("titleのみの更新で他は既存値を保持する (DoD)", () => {
-    const payload = mergePage(basePage, { title: "改題" });
-    expect(payload.title).toBe("改題");
-    expect(payload.content).toBe("# About");
-    expect(payload.contentType).toBe("text/x-markdown");
-    expect(payload.control).toEqual({ draft: false, preview: false });
-    expect(payload.updated).toBeUndefined();
-    // customUrl は patch に無い限り送らない → 既存slugを保つ
-    expect(payload.customUrl).toBeUndefined();
+  it("a title-only patch keeps everything else from the existing page (DoD)", () => {
+    expect(mergePage(basePage, { title: "改題" })).toEqual({
+      title: "改題",
+      content: "# About",
+      contentType: "text/x-markdown",
+      authorName: "example_user",
+      control: { draft: false, preview: false },
+    });
   });
 
-  it("touch_updated=true のときだけ updated を送る", () => {
+  it("a content-only patch", () => {
+    expect(mergePage(basePage, { content: "新本文" }).content).toEqual("新本文");
+  });
+
+  it("an empty content in the patch replaces the existing content", () => {
+    expect(mergePage(basePage, { content: "" }).content).toEqual("");
+  });
+
+  it("draft=false and preview=false override existing true values", () => {
+    const page: Page = { ...basePage, control: { draft: true, preview: true } };
+
+    expect(mergePage(page, { draft: false, preview: false }).control).toEqual({
+      draft: false,
+      preview: false,
+    });
+  });
+
+  it("draft=true leaves preview as it was", () => {
+    expect(mergePage(basePage, { draft: true }).control).toEqual({ draft: true, preview: false });
+  });
+
+  it("touch_updated=true sends the current time as updated", () => {
     const before = Date.now();
     const payload = mergePage(basePage, { touchUpdated: true });
     const after = Date.now();
@@ -83,38 +70,143 @@ describe("mergePage", () => {
     expect(ts).toBeLessThanOrEqual(after);
   });
 
-  it("custom_url を明示したときのみ customUrl を送る", () => {
-    const payload = mergePage(basePage, { customUrl: "new-slug" });
-    expect(payload.customUrl).toBe("new-slug");
+  it("touch_updated=false sends no updated", () => {
+    expect(mergePage(basePage, { touchUpdated: false }).updated).toBeUndefined();
   });
 
-  it("content_type は常に既存値を使う", () => {
+  it("custom_url sends customUrl only when given", () => {
+    expect(mergePage(basePage, { customUrl: "new-slug" }).customUrl).toEqual("new-slug");
+  });
+
+  it("content_type is always the existing one", () => {
     const page: Page = { ...basePage, contentType: "text/x-hatena-syntax" };
-    const payload = mergePage(page, { content: "body" });
-    expect(payload.contentType).toBe("text/x-hatena-syntax");
+
+    expect(mergePage(page, { content: "body" }).contentType).toEqual("text/x-hatena-syntax");
+  });
+
+  it("an existing page without a content type sends none", () => {
+    const page: Page = { ...basePage, contentType: undefined };
+
+    expect("contentType" in mergePage(page, { title: "x" })).toBe(false);
+  });
+
+  it("an existing page without an author name sends none", () => {
+    expect("authorName" in mergePage({ ...basePage, authorName: "" }, { title: "x" })).toBe(false);
   });
 });
 
 describe("pageView", () => {
-  it("include_html=true で formatted_content を含める", () => {
+  it("every optional field present", () => {
     const page: Page = { ...basePage, formattedContent: "<h1>About</h1>" };
-    expect(pageView(page, true).formatted_content).toBe("<h1>About</h1>");
-    expect(pageView(page, false).formatted_content).toBeUndefined();
+
+    expect(pageView(page, true)).toEqual({
+      id: "8000000000000000001",
+      title: "About",
+      author: "example_user",
+      content: "# About",
+      content_type: "text/x-markdown",
+      draft: false,
+      preview: false,
+      updated: "2026-02-01T09:00:00+09:00",
+      published: "2026-02-01T09:00:00+09:00",
+      edited: "2026-02-01T09:00:00+09:00",
+      url: "https://example_user.hatenablog.com/about",
+      custom_url: "about",
+      formatted_content: "<h1>About</h1>",
+    });
+  });
+
+  it("no optional field", () => {
+    const page: Page = {
+      id: "1",
+      atomId: "tag:x",
+      title: "T",
+      authorName: "me",
+      content: "c",
+      contentType: undefined,
+      control: { draft: true, preview: false },
+      updated: "2026-02-01T09:00:00+09:00",
+    };
+
+    expect(pageView(page, true)).toEqual({
+      id: "1",
+      title: "T",
+      author: "me",
+      content: "c",
+      content_type: undefined,
+      draft: true,
+      preview: false,
+      updated: "2026-02-01T09:00:00+09:00",
+    });
+  });
+
+  it("include_html=false leaves formatted_content out", () => {
+    const page: Page = { ...basePage, formattedContent: "<h1>About</h1>" };
+
+    expect("formatted_content" in pageView(page, false)).toBe(false);
+  });
+
+  it("the internal fields are never exposed", () => {
+    const view = pageView(basePage, true);
+
+    expect(["atomId", "editUrl"].filter((key) => key in view)).toEqual([]);
   });
 });
 
 describe("listPagesHandler", () => {
   it("/atom/page を取得する", async () => {
-    const { ctx, calls } = makeCtx([new Response(readFixture("page-list.xml"), { status: 200 })]);
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-list.xml"), { status: 200 }),
+    ]);
     const res = await listPagesHandler({ blog_id: "example_user.hatenablog.com" }, ctx);
     expect(res.isError).toBeUndefined();
     expect(calls[0]?.url).toContain("/atom/page");
+  });
+
+  it("the pages without a next page token", async () => {
+    const { ctx } = planToolContext([new Response(readFixture("page-list.xml"), { status: 200 })]);
+
+    const res = await listPagesHandler({ blog_id: "example_user.hatenablog.com" }, ctx);
+
+    const content = res.structuredContent as {
+      pages: Array<{ title: string }>;
+      next_page: string | null;
+    };
+    expect({ titles: content.pages.map((p) => p.title), next: content.next_page }).toEqual({
+      titles: ["About", "Contact"],
+      next: null,
+    });
+  });
+
+  it("a page token is sent as the page query", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-list.xml"), { status: 200 }),
+    ]);
+
+    await listPagesHandler({ blog_id: "example_user.hatenablog.com", page: "abc" }, ctx);
+
+    expect(calls[0]?.url).toEqual(
+      "https://blog.hatena.ne.jp/example_user/example_user.hatenablog.com/atom/page?page=abc",
+    );
+  });
+
+  it("an upstream error", async () => {
+    const { ctx } = planToolContext([new Response("missing", { status: 404 })]);
+
+    const res = await listPagesHandler({ blog_id: "example_user.hatenablog.com" }, ctx);
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The resource was not found (404)." }],
+      isError: true,
+    });
   });
 });
 
 describe("getPageHandler", () => {
   it("ページを1件取得する", async () => {
-    const { ctx } = makeCtx([new Response(readFixture("page-single.xml"), { status: 200 })]);
+    const { ctx } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+    ]);
     const res = await getPageHandler(
       { blog_id: "example_user.hatenablog.com", page_id: "8000000000000000001" },
       ctx,
@@ -122,11 +214,24 @@ describe("getPageHandler", () => {
     expect(res.isError).toBeUndefined();
     expect(res.structuredContent?.custom_url).toBe("about");
   });
+
+  it("an upstream error", async () => {
+    const { ctx } = planToolContext([new Response("missing", { status: 404 })]);
+
+    const res = await getPageHandler({ blog_id: "example_user.hatenablog.com", page_id: "1" }, ctx);
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The resource was not found (404)." }],
+      isError: true,
+    });
+  });
 });
 
 describe("createPageHandler", () => {
   it("POSTで新規ページを作成する (custom_url 必須)", async () => {
-    const { ctx, calls } = makeCtx([new Response(readFixture("page-single.xml"), { status: 201 })]);
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 201 }),
+    ]);
     const res = await createPageHandler(
       {
         blog_id: "example_user.hatenablog.com",
@@ -144,11 +249,65 @@ describe("createPageHandler", () => {
     // ページには scheduled は無い
     expect(calls[0]?.body).not.toContain("<hatenablog:scheduled>");
   });
+
+  it("draft and preview default to no", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 201 }),
+    ]);
+
+    await createPageHandler(
+      { blog_id: "example_user.hatenablog.com", title: "t", content: "c", custom_url: "slug" },
+      ctx,
+    );
+
+    expect(calls[0]?.body).toContain(
+      "<app:draft>no</app:draft>\n    <app:preview>no</app:preview>",
+    );
+  });
+
+  it("content_type, draft and preview are passed through", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 201 }),
+    ]);
+
+    await createPageHandler(
+      {
+        blog_id: "example_user.hatenablog.com",
+        title: "t",
+        content: "c",
+        custom_url: "slug",
+        content_type: "text/html",
+        draft: true,
+        preview: true,
+      },
+      ctx,
+    );
+
+    expect(calls[0]?.body).toContain('<content type="text/html">c</content>');
+    expect(calls[0]?.body).toContain(
+      "<app:draft>yes</app:draft>\n    <app:preview>yes</app:preview>",
+    );
+  });
+
+  it("an upstream error", async () => {
+    const { ctx, calls } = planToolContext([new Response("bad", { status: 400 })]);
+
+    const res = await createPageHandler(
+      { blog_id: "example_user.hatenablog.com", title: "t", content: "c", custom_url: "slug" },
+      ctx,
+    );
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The request is invalid (400)." }],
+      isError: true,
+    });
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe("updatePageHandler", () => {
   it("GET→PUT で部分更新する (DoD)", async () => {
-    const { ctx, calls } = makeCtx([
+    const { ctx, calls } = planToolContext([
       new Response(readFixture("page-single.xml"), { status: 200 }),
       new Response(readFixture("page-single.xml"), { status: 200 }),
     ]);
@@ -171,7 +330,9 @@ describe("updatePageHandler", () => {
   });
 
   it("expected_edited が現在値と異なる場合はPUTしない", async () => {
-    const { ctx, calls } = makeCtx([new Response(readFixture("page-single.xml"), { status: 200 })]);
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+    ]);
     const res = await updatePageHandler(
       {
         blog_id: "example_user.hatenablog.com",
@@ -185,17 +346,112 @@ describe("updatePageHandler", () => {
     expect(res.content[0]?.text).toContain("update conflict");
     expect(calls).toHaveLength(1);
   });
+
+  it("expected_edited が現在値と一致する場合はPUTする", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+    ]);
+
+    const res = await updatePageHandler(
+      {
+        blog_id: "example_user.hatenablog.com",
+        page_id: "8000000000000000001",
+        title: "競合なし",
+        expected_edited: "2026-02-01T09:00:00+09:00",
+      },
+      ctx,
+    );
+
+    expect(res.isError).toBeUndefined();
+    expect(calls.map((c) => c.method)).toEqual(["GET", "PUT"]);
+  });
+
+  it("every patch field reaches the PUT body", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+    ]);
+
+    await updatePageHandler(
+      {
+        blog_id: "example_user.hatenablog.com",
+        page_id: "8000000000000000001",
+        title: "新題",
+        content: "新本文",
+        draft: true,
+        preview: true,
+        custom_url: "new-slug",
+        touch_updated: true,
+      },
+      ctx,
+    );
+
+    const body = calls[1]?.body ?? "";
+    expect(body).toContain("<title>新題</title>");
+    expect(body).toContain('<content type="text/x-markdown">新本文</content>');
+    expect(body).toContain("<app:draft>yes</app:draft>\n    <app:preview>yes</app:preview>");
+    expect(body).toContain("<hatenablog:custom-url>new-slug</hatenablog:custom-url>");
+    expect(body).toMatch(/<updated>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z<\/updated>/);
+  });
+
+  it("the page cannot be fetched", async () => {
+    const { ctx, calls } = planToolContext([new Response("missing", { status: 404 })]);
+
+    const res = await updatePageHandler(
+      { blog_id: "example_user.hatenablog.com", page_id: "1", title: "x" },
+      ctx,
+    );
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The resource was not found (404)." }],
+      isError: true,
+    });
+    expect(calls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  it("the PUT is rejected", async () => {
+    const { ctx, calls } = planToolContext([
+      new Response(readFixture("page-single.xml"), { status: 200 }),
+      new Response("boom", { status: 500 }),
+    ]);
+
+    const res = await updatePageHandler(
+      { blog_id: "example_user.hatenablog.com", page_id: "8000000000000000001", title: "x" },
+      ctx,
+    );
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The Hatena API returned a server error (500)." }],
+      isError: true,
+    });
+    expect(calls.map((c) => c.method)).toEqual(["GET", "PUT"]);
+  });
 });
 
 describe("deletePageHandler", () => {
   it("DELETE を送信する", async () => {
-    const { ctx, calls } = makeCtx([new Response(null, { status: 204 })]);
+    const { ctx, calls } = planToolContext([new Response(null, { status: 204 })]);
     const res = await deletePageHandler(
       { blog_id: "example_user.hatenablog.com", page_id: "8000000000000000001" },
       ctx,
     );
     expect(res.isError).toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
+  });
+
+  it("an upstream error", async () => {
+    const { ctx } = planToolContext([new Response("missing", { status: 404 })]);
+
+    const res = await deletePageHandler(
+      { blog_id: "example_user.hatenablog.com", page_id: "1" },
+      ctx,
+    );
+
+    expect(res).toEqual({
+      content: [{ type: "text", text: "The resource was not found (404)." }],
+      isError: true,
+    });
   });
 });
 
@@ -216,7 +472,7 @@ describe("registerPageTools", () => {
       },
     } as unknown as McpServer;
 
-    registerPageTools(server, makeCtx([]).ctx);
+    registerPageTools(server, planToolContext([]).ctx);
 
     const updateSchema = definitions.get("update_page")?.inputSchema;
     expect(updateSchema?.title?.safeParse("").success).toBe(false);
