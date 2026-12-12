@@ -1,12 +1,6 @@
-import { AtomPubError } from "../atompub/errors.js";
 import type { BasicCredentials } from "../utils/auth.js";
-import {
-  MAX_XML_RESPONSE_BYTES,
-  ResponseBodyTooLargeError,
-  readErrorText,
-  readTextWithLimit,
-} from "../utils/body.js";
-import { fetchWithRetry, type RetryOptions } from "../utils/retry.js";
+import { readXmlResponse, sendHatenaRequest } from "../utils/request.js";
+import type { RetryOptions } from "../utils/retry.js";
 import type { FotolifeImage, FotolifeUploadPayload } from "./types.js";
 import { buildWsseHeaders } from "./wsse.js";
 import { buildFotolifeUploadXml, parseFotolifeImage } from "./xml.js";
@@ -14,6 +8,7 @@ import { buildFotolifeUploadXml, parseFotolifeImage } from "./xml.js";
 const FOTOLIFE_BASE = "https://f.hatena.ne.jp/atom";
 const CONTENT_TYPE_XML = "application/x.atom+xml; charset=utf-8";
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const SERVICE_NAME = "Hatena Fotolife";
 
 export interface FotolifeClientOptions {
   credentials: BasicCredentials;
@@ -71,38 +66,13 @@ export class FotolifeClient {
       return this.fetchImpl(input, { ...attemptInit, headers });
     };
 
-    let response: Response;
-    try {
-      response = await fetchWithRetry(url, init, {
-        ...this.retry,
-        attemptTimeoutMs: this.requestTimeoutMs,
-        fetchImpl: authenticatedFetch,
-      });
-    } catch (cause) {
-      throw new AtomPubError("Hatena Fotolife network request failed", {
-        status: 0,
-        code: "network_error",
-        cause,
-      });
-    }
-    if (!response.ok) {
-      const text = await readErrorText(response);
-      throw new AtomPubError(`Hatena Fotolife returned ${response.status}`, {
-        status: response.status,
-        body: text,
-      });
-    }
-    try {
-      return await readTextWithLimit(response, MAX_XML_RESPONSE_BYTES);
-    } catch (cause) {
-      const oversized = cause instanceof ResponseBodyTooLargeError;
-      throw new AtomPubError(
-        oversized
-          ? "Hatena Fotolife response exceeded the XML size limit"
-          : "Hatena Fotolife response body could not be read",
-        { status: 0, code: oversized ? "parse_error" : "network_error", cause },
-      );
-    }
+    const response = await sendHatenaRequest(url, init, {
+      service: SERVICE_NAME,
+      fetchImpl: authenticatedFetch,
+      retry: this.retry,
+      requestTimeoutMs: this.requestTimeoutMs,
+    });
+    return readXmlResponse(response, SERVICE_NAME);
   }
 }
 

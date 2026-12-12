@@ -7,7 +7,7 @@ import {
   MAX_IMAGE_BASE64_CHARS,
   MAX_TITLE_CHARS,
 } from "../../utils/limits.js";
-import { type ToolContext, withRequestSignal } from "../context.js";
+import { type ToolContext, transportOptions, withRequestSignal } from "../context.js";
 import { ok, type ToolTextResult, toolError } from "../response.js";
 
 const imageContentType = z.enum([
@@ -31,14 +31,7 @@ interface GetImageArgs {
 }
 
 function makeFotolifeClient(ctx: ToolContext): FotolifeClient {
-  const options: ConstructorParameters<typeof FotolifeClient>[0] = {
-    credentials: ctx.credentials,
-  };
-  if (ctx.fetchImpl) options.fetchImpl = ctx.fetchImpl;
-  if (ctx.retry) options.retry = ctx.retry;
-  if (ctx.signal) options.signal = ctx.signal;
-  if (ctx.requestTimeoutMs !== undefined) options.requestTimeoutMs = ctx.requestTimeoutMs;
-  return new FotolifeClient(options);
+  return new FotolifeClient({ ...transportOptions(ctx), credentials: ctx.credentials });
 }
 
 function imageView(image: FotolifeImage): Record<string, unknown> {

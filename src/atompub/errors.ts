@@ -1,6 +1,6 @@
 /**
  * Error thrown for any non-2xx response from the Hatena AtomPub API, plus
- * parse failures. The MCP layer maps these into user-facing Japanese messages;
+ * parse failures. The MCP layer maps these into English, AI-facing messages;
  * 本文snippetは診断用の例外情報に限り、MCP応答とログには出さない。
  */
 export class AtomPubError extends Error {

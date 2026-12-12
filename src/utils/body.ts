@@ -65,7 +65,18 @@ export async function readTextWithLimit(response: Response, maxBytes: number): P
 export async function readErrorText(response: Response): Promise<string> {
   try {
     return await readTextWithLimit(response, MAX_ERROR_RESPONSE_BYTES);
-  } catch {
+  } catch (err) {
+    // 中止は呼び出し元へ伝える。本文の上限超過や読取り失敗では HTTP status を優先する。
+    if (isAbortError(err)) throw err;
     return "";
   }
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === "AbortError" ||
+      err.name === "TimeoutError" ||
+      (err as { code?: string }).code === "ABORT_ERR")
+  );
 }

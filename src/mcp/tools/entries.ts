@@ -1,6 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { AtomPubClient } from "../../atompub/client.js";
 import type { ContentType, Entry, EntryWritePayload } from "../../atompub/types.js";
 import {
   MAX_CATEGORY_CHARS,
@@ -478,6 +477,3 @@ export function registerEntryTools(server: McpServer, ctx: ToolContext): void {
     (args, extra) => deleteEntryHandler(args, withRequestSignal(ctx, extra?.signal)),
   );
 }
-
-// Re-export for convenience when other modules want the same client factory.
-export type { AtomPubClient };

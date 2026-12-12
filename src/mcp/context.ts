@@ -39,16 +39,29 @@ export function makeClient(
   blogId: string,
   hatenaIdOverride?: string,
 ): AtomPubClient {
-  const opts: ConstructorParameters<typeof AtomPubClient>[0] = {
+  return new AtomPubClient({
+    ...transportOptions(ctx),
     credentials: {
       authHeader: ctx.credentials.authHeader,
       hatenaId: hatenaIdOverride ?? ctx.credentials.hatenaId,
     },
     blogId,
-  };
+  });
+}
+
+/** AtomPub・Fotolife の各clientへ渡す通信設定。指定されたものだけを写す。 */
+export interface TransportOptions {
+  fetchImpl?: typeof fetch;
+  retry?: RetryOptions;
+  signal?: AbortSignal;
+  requestTimeoutMs?: number;
+}
+
+export function transportOptions(ctx: ToolContext): TransportOptions {
+  const opts: TransportOptions = {};
   if (ctx.fetchImpl) opts.fetchImpl = ctx.fetchImpl;
   if (ctx.retry) opts.retry = ctx.retry;
   if (ctx.signal) opts.signal = ctx.signal;
   if (ctx.requestTimeoutMs !== undefined) opts.requestTimeoutMs = ctx.requestTimeoutMs;
-  return new AtomPubClient(opts);
+  return opts;
 }

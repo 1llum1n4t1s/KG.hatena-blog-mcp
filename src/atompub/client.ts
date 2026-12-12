@@ -1,12 +1,5 @@
-import {
-  MAX_XML_RESPONSE_BYTES,
-  ResponseBodyTooLargeError,
-  readErrorText,
-  readTextWithLimit,
-} from "../utils/body.js";
+import { readXmlResponse, sendHatenaRequest } from "../utils/request.js";
 import type { RetryOptions } from "../utils/retry.js";
-import { fetchWithRetry } from "../utils/retry.js";
-import { AtomPubError } from "./errors.js";
 import type {
   CategoryDocument,
   Entry,
@@ -28,8 +21,8 @@ import {
 
 export interface AtomPubCredentials {
   /**
-   * The full `Basic <base64>` header value from the MCP client. Relayed to
-   * Hatena unchanged — we never store the decoded secret on our side.
+   * The full `Basic <base64>` header value built from `HATENA_ID` /
+   * `HATENA_API_KEY`. The decoded secret is never kept separately.
    */
   authHeader: string;
   /** Hatena ID used as the first path segment of the AtomPub URL. */
@@ -50,6 +43,7 @@ export interface AtomPubClientOptions {
 }
 
 const ATOMPUB_BASE = "https://blog.hatena.ne.jp";
+const SERVICE_NAME = "Hatena AtomPub";
 const CONTENT_TYPE_XML = "application/xml; charset=utf-8";
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -110,7 +104,7 @@ export class AtomPubClient {
   }
 
   async deleteEntry(entryId: string): Promise<void> {
-    await this.request("DELETE", this.memberUrl("entry", entryId));
+    await discardBody(await this.request("DELETE", this.memberUrl("entry", entryId)));
   }
 
   // ------------------------------------------------------------------ Pages
@@ -139,7 +133,7 @@ export class AtomPubClient {
   }
 
   async deletePage(pageId: string): Promise<void> {
-    await this.request("DELETE", this.memberUrl("page", pageId));
+    await discardBody(await this.request("DELETE", this.memberUrl("page", pageId)));
   }
 
   // ------------------------------------------------------------------ Categories
@@ -159,52 +153,27 @@ export class AtomPubClient {
     if (body !== undefined) {
       headers["Content-Type"] = CONTENT_TYPE_XML;
     }
-    let response: Response;
-    try {
-      response = await fetchWithRetry(
-        url,
-        {
-          method,
-          headers,
-          ...(this.signal ? { signal: this.signal } : {}),
-          ...(body !== undefined ? { body } : {}),
-        },
-        {
-          ...this.retry,
-          attemptTimeoutMs: this.requestTimeoutMs,
-          fetchImpl: this.fetchImpl,
-        },
-      );
-    } catch (cause) {
-      throw new AtomPubError("Hatena AtomPub network request failed", {
-        status: 0,
-        code: "network_error",
-        cause,
-      });
-    }
-    if (!response.ok) {
-      const text = await readErrorText(response);
-      throw new AtomPubError(describeStatus(response.status), {
-        status: response.status,
-        body: text,
-      });
-    }
-    return response;
+    return sendHatenaRequest(
+      url,
+      {
+        method,
+        headers,
+        ...(this.signal ? { signal: this.signal } : {}),
+        ...(body !== undefined ? { body } : {}),
+      },
+      {
+        service: SERVICE_NAME,
+        fetchImpl: this.fetchImpl,
+        retry: this.retry,
+        requestTimeoutMs: this.requestTimeoutMs,
+        describeStatus,
+      },
+    );
   }
 
   private async requestXml(method: string, url: string, body?: string): Promise<string> {
     const response = await this.request(method, url, body);
-    try {
-      return await readTextWithLimit(response, MAX_XML_RESPONSE_BYTES);
-    } catch (cause) {
-      const oversized = cause instanceof ResponseBodyTooLargeError;
-      throw new AtomPubError(
-        oversized
-          ? "Hatena AtomPub response exceeded the XML size limit"
-          : "Hatena AtomPub response body could not be read",
-        { status: 0, code: oversized ? "parse_error" : "network_error", cause },
-      );
-    }
+    return readXmlResponse(response, SERVICE_NAME);
   }
 }
 
@@ -214,6 +183,15 @@ function buildUrlWithPage(base: string, page: string | undefined): string {
   if (page === undefined) return base;
   const sep = base.includes("?") ? "&" : "?";
   return `${base}${sep}page=${encode(page)}`;
+}
+
+/** 成功応答の本文を読まずに閉じる。閉じる処理の失敗で成功した削除を失敗にしない。 */
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // 接続の解放だけが目的のため無視する。
+  }
 }
 
 function encode(segment: string): string {

@@ -182,6 +182,22 @@ function extractFormattedContent(entry: XmlNode): string | undefined {
   return asString(node);
 }
 
+/** 空本文の `<content type="...">` は `#text` を持たないため、属性だけの要素も空本文として受け入れる。 */
+function assertContentElement(entryNode: XmlNode): void {
+  if (!Object.hasOwn(entryNode, "content")) {
+    parseError("AtomPub response is missing required content");
+  }
+  const node = entryNode.content;
+  if (typeof node === "string") return;
+  if (node !== null && typeof node === "object" && !Array.isArray(node)) {
+    const obj = node as XmlNode;
+    const textOnly = Object.keys(obj).every((key) => key === "#text" || key.startsWith("@_"));
+    const text = obj["#text"];
+    if (textOnly && (text === undefined || typeof text === "string")) return;
+  }
+  parseError("AtomPub response has invalid required content");
+}
+
 function toEntry(entryNode: XmlNode): Entry {
   const { editUrl, publicUrl } = extractLinks(entryNode);
   const id = extractIdFromEditUrl(editUrl);
@@ -196,7 +212,7 @@ function toEntry(entryNode: XmlNode): Entry {
 
   const atomId = requiredText(entryNode, "id", "id", { nonEmpty: true });
   const title = requiredText(entryNode, "title", "title");
-  requiredText(entryNode, "content", "content");
+  assertContentElement(entryNode);
   const updated = requiredText(entryNode, "updated", "updated", { nonEmpty: true });
   const control = extractControl(entryNode);
 
@@ -255,8 +271,16 @@ function extractNextPageToken(feed: XmlNode): string | null {
     const href = link["@_href"];
     if (typeof href !== "string") continue;
     const match = /[?&]page=([^&]+)/.exec(href);
-    if (match?.[1]) return decodeURIComponent(match[1]);
-    return null;
+    if (!match?.[1]) return null;
+    try {
+      return decodeURIComponent(match[1]);
+    } catch (cause) {
+      throw new AtomPubError("AtomPub response has an invalid next page token", {
+        status: 0,
+        code: "parse_error",
+        cause,
+      });
+    }
   }
   return null;
 }

@@ -28,7 +28,7 @@ export function ok(payload: Record<string, unknown>): ToolTextResult {
 }
 
 /**
- * Map an AtomPubError to a user-facing Japanese message (as specified in the
+ * Map an AtomPubError to an English, AI-facing message (as specified in the
  * tool spec). The raw response body and stack trace are intentionally dropped
  * from the client-facing result and logs. Operators receive only structured,
  * sanitised metadata suitable for correlation.
